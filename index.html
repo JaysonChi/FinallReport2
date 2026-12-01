@@ -1,0 +1,1500 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>JCBL 職棒官方售票網 ｜ 3D 球場群島互動購票平台</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        navy: { 800: '#162033', 900: '#0d1526', 950: '#060c18' },
+                        crimson: { 500: '#f43f5e', 600: '#e11d48', 700: '#be123c' },
+                        turf: { 500: '#10b981', 600: '#059669' }
+                    }
+                }
+            }
+        };
+    </script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap');
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            background-color: #060c18;
+            color: #f8fafc;
+        }
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #0d1526; }
+        ::-webkit-scrollbar-thumb { background: #26354d; border-radius: 4px; }
+
+        /* 懸浮於 3D 海面上的編號膠囊標籤 */
+        .island-pill {
+            position: absolute;
+            transform: translate(-50%, -100%);
+            background: rgba(255, 255, 255, 0.96);
+            color: #0f172a;
+            border-radius: 9999px;
+            padding: 6px 15px 6px 8px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            box-shadow: 0 12px 28px rgba(2, 6, 23, 0.7), 0 0 0 2px rgba(255, 255, 255, 0.35);
+            cursor: pointer;
+            transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+            white-space: nowrap;
+            user-select: none;
+            z-index: 20;
+        }
+        .island-pill:hover, .island-pill.active {
+            transform: translate(-50%, -108%) scale(1.06);
+            background: #ffffff;
+            box-shadow: 0 16px 34px rgba(225, 29, 72, 0.45), 0 0 0 3px #e11d48;
+        }
+        .island-pill-num {
+            width: 30px;
+            height: 30px;
+            border-radius: 9999px;
+            background: #1d4ed8;
+            color: #ffffff;
+            font-weight: 900;
+            font-size: 13px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+        .island-pill.active .island-pill-num {
+            background: #e11d48;
+        }
+
+        /* 座位矩陣樣式 */
+        .seat {
+            width: 32px; height: 32px; font-size: 11px; font-weight: 700;
+            display: flex; align-items: center; justify-content: center;
+            border-radius: 6px; cursor: pointer; transition: all 0.2s ease; user-select: none;
+        }
+        .seat.available { background-color: #10b981; color: #ffffff; }
+        .seat.available:hover { background-color: #059669; transform: scale(1.1); }
+        .seat.selected { background-color: #3b82f6; color: #ffffff; box-shadow: 0 0 10px rgba(59, 130, 246, 0.65); transform: scale(1.05); }
+        .seat.locked { background-color: #f59e0b; color: #000000; cursor: not-allowed; opacity: 0.85; }
+        .seat.sold { background-color: #ef4444; color: #ffffff; cursor: not-allowed; opacity: 0.35; }
+
+        /* 實體票根鋸齒與打孔造型 */
+        .ticket-stub {
+            background: linear-gradient(135deg, #162033 0%, #0d1526 100%);
+            border: 1.5px solid #283752;
+            position: relative;
+        }
+        .ticket-stub::before, .ticket-stub::after {
+            content: '';
+            position: absolute;
+            width: 22px; height: 22px;
+            background-color: #060c18;
+            border-radius: 50%;
+            top: 56%;
+            transform: translateY(-50%);
+        }
+        .ticket-stub::before { left: -12px; }
+        .ticket-stub::after { right: -12px; }
+
+        @keyframes scan {
+            0% { top: 0; }
+            50% { top: 100%; }
+            100% { top: 0; }
+        }
+        .scan-line {
+            position: absolute; left: 0; right: 0; height: 3px;
+            background: #10b981; box-shadow: 0 0 12px #10b981;
+            animation: scan 2.4s infinite linear;
+        }
+        #map3d-canvas-wrap canvas {
+            display: block;
+            width: 100% !important;
+            height: 100% !important;
+            cursor: grab;
+        }
+        #map3d-canvas-wrap canvas:active { cursor: grabbing; }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between selection:bg-crimson-600 selection:text-white">
+
+    <!-- ================= 頂部公告條 (商業售票平台標配) ================= -->
+    <div class="bg-gradient-to-r from-crimson-700 via-crimson-600 to-amber-600 text-white text-xs font-bold py-2 px-4">
+        <div class="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-1">
+            <div class="flex items-center gap-2">
+                <span class="bg-black/25 px-2 py-0.5 rounded text-[11px]">LIVE 售票快訊</span>
+                <span>2026 JCBL 總冠軍系列賽 G1–G4 全面熱賣中！單筆限購 4 張，劃位保留 10 分鐘。</span>
+            </div>
+            <button onclick="startBookingFlow('G-2026-101')" class="underline hover:text-amber-200 shrink-0">
+                立即進入總冠軍賽選位 &rarr;
+            </button>
+        </div>
+    </div>
+
+    <!-- ================= 主導覽列 ================= -->
+    <header class="sticky top-0 z-50 bg-navy-950/95 backdrop-blur border-b border-slate-800/90 shadow-2xl">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex items-center justify-between h-16">
+                <!-- Brand Logo -->
+                <div class="flex items-center gap-3 cursor-pointer" onclick="navigateTo('home')">
+                    <div class="bg-gradient-to-br from-crimson-600 to-crimson-700 text-white px-3 py-1.5 rounded-xl font-black text-lg tracking-wider shadow-lg shadow-crimson-600/30 flex items-center gap-1.5">
+                        <span>⚾</span><span>JCBL</span>
+                    </div>
+                    <div>
+                        <div class="font-black text-base sm:text-lg text-white tracking-wide flex items-center gap-2">
+                            <span>官方賽事售票網</span>
+                            <span class="hidden sm:inline-block text-[10px] bg-blue-500/20 text-blue-300 border border-blue-400/30 px-2 py-0.5 rounded-full font-bold">3D 群島導覽版</span>
+                        </div>
+                        <div class="text-[10px] text-slate-400 font-medium">JaysonChi Baseball League Official Ticketing</div>
+                    </div>
+                </div>
+
+                <!-- Navigation -->
+                <nav class="hidden lg:flex items-center gap-1 text-sm font-bold text-slate-300">
+                    <button onclick="navigateTo('home')" class="px-3 py-2 rounded-lg hover:text-white hover:bg-slate-800/80 transition">3D 購票地圖</button>
+                    <button onclick="navigateTo('games')" class="px-3 py-2 rounded-lg hover:text-white hover:bg-slate-800/80 transition">全部賽程</button>
+                    <button onclick="navigateTo('teams')" class="px-3 py-2 rounded-lg hover:text-white hover:bg-slate-800/80 transition">參賽球隊</button>
+                    <button onclick="navigateTo('stadiums')" class="px-3 py-2 rounded-lg hover:text-white hover:bg-slate-800/80 transition">主場交通</button>
+                    <button onclick="navigateTo('faq')" class="px-3 py-2 rounded-lg hover:text-white hover:bg-slate-800/80 transition">購票須知</button>
+                    <div class="h-4 w-px bg-slate-800 mx-2"></div>
+                    <button onclick="navigateTo('my-orders')" class="px-3 py-2 rounded-lg hover:text-white hover:bg-slate-800/80 transition">訂單查詢</button>
+                    <button onclick="navigateTo('my-tickets')" class="px-3 py-2 rounded-lg text-turf-400 bg-turf-500/10 border border-turf-500/20 hover:bg-turf-500/20 transition flex items-center gap-1.5">
+                        🎟️ 電子票夾 <span id="nav-ticket-count" class="bg-turf-500 text-navy-950 text-xs px-1.5 py-0.5 rounded-full font-black">2</span>
+                    </button>
+                </nav>
+
+                <!-- Right Member & Ops Controls -->
+                <div class="flex items-center gap-2.5">
+                    <div class="hidden sm:flex items-center gap-2 bg-navy-900 border border-slate-800 px-3 py-1.5 rounded-xl text-xs">
+                        <span class="w-2 h-2 rounded-full bg-turf-500"></span>
+                        <span class="text-slate-300 font-bold">陳小明 (VIP會員)</span>
+                    </div>
+                    <button onclick="navigateTo('admin')" class="bg-slate-800 hover:bg-slate-700 text-amber-400 border border-slate-700 px-3 py-1.5 rounded-xl text-xs font-bold transition">
+                        📊 營運中心
+                    </button>
+                    <button onclick="toggleMobileMenu()" class="lg:hidden text-slate-400 hover:text-white p-2">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path></svg>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <div id="mobile-menu" class="hidden lg:hidden bg-navy-900 border-b border-slate-800 px-4 pt-2 pb-4 space-y-2 text-sm font-bold">
+            <button onclick="navigateTo('home'); toggleMobileMenu()" class="block w-full text-left px-3 py-2 rounded-lg text-slate-300 hover:bg-slate-800">3D 購票地圖</button>
+            <button onclick="navigateTo('games'); toggleMobileMenu()" class="block w-full text-left px-3 py-2 rounded-lg text-slate-300 hover:bg-slate-800">全部賽程</button>
+            <button onclick="navigateTo('teams'); toggleMobileMenu()" class="block w-full text-left px-3 py-2 rounded-lg text-slate-300 hover:bg-slate-800">參賽球隊</button>
+            <button onclick="navigateTo('stadiums'); toggleMobileMenu()" class="block w-full text-left px-3 py-2 rounded-lg text-slate-300 hover:bg-slate-800">主場交通</button>
+            <button onclick="navigateTo('my-orders'); toggleMobileMenu()" class="block w-full text-left px-3 py-2 rounded-lg text-slate-300 hover:bg-slate-800">訂單查詢</button>
+            <button onclick="navigateTo('my-tickets'); toggleMobileMenu()" class="block w-full text-left px-3 py-2 rounded-lg text-turf-400 bg-turf-500/10">電子票夾</button>
+        </div>
+    </header>
+
+    <!-- ================= 主內容 ================= -->
+    <main class="flex-grow">
+
+        <!-- PAGE 1: 商業級 3D 群島購票主頁 -->
+        <section id="page-home" class="page-view max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-8">
+
+            <!-- 頂部快速找場次列 (售票網經典 Search Bar) -->
+            <div class="bg-navy-900/90 border border-slate-800 rounded-2xl p-4 shadow-xl flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+                <div class="flex items-center gap-2.5 px-2">
+                    <span class="text-crimson-500 text-lg">🔥</span>
+                    <div>
+                        <div class="text-xs font-black text-white">快速直達售票通道</div>
+                        <div class="text-[11px] text-slate-400">選擇焦點賽事或點擊下方 3D 群島探索各服務站點</div>
+                    </div>
+                </div>
+                <div class="flex flex-wrap sm:flex-nowrap items-center gap-2.5">
+                    <select id="quick-match-select" class="bg-navy-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs font-bold text-white min-w-[240px]">
+                        <option value="G-2026-101">11/14 (六) 17:05 中信兄弟 VS 味全龍 @ 台北大巨蛋</option>
+                        <option value="G-2026-102">11/15 (日) 17:05 味全龍 VS 統一獅 @ 台北大巨蛋</option>
+                        <option value="G-2026-103">11/20 (五) 18:35 樂天桃猿 VS 富邦悍將 @ 天母球場</option>
+                    </select>
+                    <button onclick="startBookingFlow(document.getElementById('quick-match-select').value)" class="bg-crimson-600 hover:bg-crimson-500 text-white font-black text-xs px-5 py-2.5 rounded-xl shadow-lg shadow-crimson-600/30 transition shrink-0">
+                        🎟️ 立即線上選位
+                    </button>
+                </div>
+            </div>
+
+            <!-- 3D 群島互動主舞台 -->
+            <div class="space-y-3">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div class="flex items-center gap-2">
+                        <span class="text-xs font-black uppercase tracking-wider text-blue-400">3D INTERACTIVE TICKETING MAP</span>
+                        <span class="text-slate-600">|</span>
+                        <span class="text-xs text-slate-400">點擊海面編號膠囊或 3D 島嶼切換服務站點</span>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2 text-xs">
+                        <button id="layer-btn-labels" onclick="toggleLayer('labels')" class="px-2.5 py-1.5 rounded-lg font-bold bg-blue-600 text-white">🏷️ 站點標籤</button>
+                        <button id="layer-btn-bridges" onclick="toggleLayer('bridges')" class="px-2.5 py-1.5 rounded-lg font-bold bg-turf-600 text-white">🌉 跨島航線</button>
+                        <button id="layer-btn-trees" onclick="toggleLayer('trees')" class="px-2.5 py-1.5 rounded-lg font-bold bg-emerald-700 text-white">🌲 島嶼景觀</button>
+                        <button onclick="resetCameraView()" class="px-2.5 py-1.5 rounded-lg font-bold bg-navy-800 hover:bg-slate-700 border border-slate-700 text-slate-200">↺ 全景視角</button>
+                    </div>
+                </div>
+
+                <!-- 5 站點快捷列 -->
+                <div id="journey-stepper" class="grid grid-cols-2 sm:grid-cols-5 gap-2"></div>
+
+                <!-- 3D 畫布 + 右側售票服務檢視器 -->
+                <div class="grid lg:grid-cols-12 gap-6 items-stretch">
+                    <div class="lg:col-span-8 relative rounded-2xl overflow-hidden border border-slate-800 shadow-2xl bg-[#050d1a]">
+                        <div id="map3d-canvas-wrap" class="relative h-[470px] sm:h-[530px] w-full">
+                            <div id="pill-overlay-layer" class="absolute inset-0 pointer-events-none overflow-hidden"></div>
+                            <div class="absolute bottom-3 left-3 z-10 bg-navy-950/85 backdrop-blur border border-slate-800/80 rounded-xl px-3.5 py-2 text-[11px] text-slate-300 space-y-0.5 pointer-events-none">
+                                <div class="font-bold text-white">操作指南</div>
+                                <div>• 點擊白色膠囊或 3D 島嶼建築：鏡頭飛入並駛向該站點</div>
+                                <div>• 滑鼠左鍵拖曳：旋轉視角 • 滾輪：縮放遠近</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 右側商業服務面板 -->
+                    <div class="lg:col-span-4 bg-navy-900/95 border border-slate-800 rounded-2xl p-6 flex flex-col justify-between space-y-5 shadow-2xl">
+                        <div class="space-y-4">
+                            <div class="flex items-center justify-between">
+                                <span id="card-unit-badge" class="bg-crimson-600 text-white text-xs font-black px-3 py-1 rounded-full">01 · 售票大廳</span>
+                                <span id="card-route-hint" class="text-[11px] text-slate-400 font-mono">SERVICE 01 / 05</span>
+                            </div>
+
+                            <div>
+                                <h2 id="card-island-title" class="text-2xl font-black text-white">售票啟航碼頭</h2>
+                                <p id="card-island-subtitle" class="text-xs font-bold text-blue-400 mt-0.5">2026 總冠軍賽 · 焦點賽事直通車</p>
+                            </div>
+
+                            <p id="card-island-desc" class="text-xs text-slate-300 leading-relaxed bg-navy-950/80 border border-slate-800 p-3.5 rounded-xl"></p>
+
+                            <div id="card-dynamic-data" class="bg-navy-800/70 border border-slate-700/80 rounded-xl p-4 space-y-2.5 text-xs"></div>
+                        </div>
+
+                        <div class="space-y-2.5 pt-3 border-t border-slate-800">
+                            <button id="card-primary-btn" onclick="executeIslandAction()" class="w-full bg-crimson-600 hover:bg-crimson-500 text-white font-black py-3.5 rounded-xl shadow-lg shadow-crimson-600/30 transition text-sm"></button>
+                            <div class="grid grid-cols-2 gap-2">
+                                <button onclick="stepIsland(-1)" class="bg-navy-800 hover:bg-slate-700 text-slate-300 font-bold py-2 rounded-xl border border-slate-700 text-xs transition">&larr; 上一站點</button>
+                                <button onclick="stepIsland(1)" class="bg-navy-800 hover:bg-slate-700 text-slate-300 font-bold py-2 rounded-xl border border-slate-700 text-xs transition">下一站點 &rarr;</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 近期熱門賽事卡片區 (商業售票首頁核心區塊) -->
+            <div class="space-y-4 pt-2">
+                <div class="flex items-end justify-between">
+                    <div>
+                        <h2 class="text-xl sm:text-2xl font-black text-white">🔥 近期熱門開賣賽事</h2>
+                        <p class="text-xs text-slate-400 mt-0.5">官方授權直售 · 支援即時選位與電子票券入場</p>
+                    </div>
+                    <button onclick="navigateTo('games')" class="text-xs font-bold text-crimson-400 hover:text-crimson-300">查看全部賽程 &rarr;</button>
+                </div>
+                <div class="grid md:grid-cols-2 lg:grid-cols-4 gap-4" id="home-featured-games"></div>
+            </div>
+
+            <!-- 官方售票安全保障條 (Trust Badges) -->
+            <div class="grid sm:grid-cols-3 gap-4 pt-2">
+                <div class="bg-navy-900/70 border border-slate-800 rounded-2xl p-4 flex items-center gap-3.5">
+                    <div class="w-10 h-10 rounded-xl bg-turf-500/15 text-turf-400 flex items-center justify-center text-xl shrink-0">🔒</div>
+                    <div>
+                        <div class="text-sm font-black text-white">防超賣分散式鎖座</div>
+                        <div class="text-xs text-slate-400">劃位後保留 10 分鐘結帳，杜絕重複售票</div>
+                    </div>
+                </div>
+                <div class="bg-navy-900/70 border border-slate-800 rounded-2xl p-4 flex items-center gap-3.5">
+                    <div class="w-10 h-10 rounded-xl bg-blue-500/15 text-blue-400 flex items-center justify-center text-xl shrink-0">📱</div>
+                    <div>
+                        <div class="text-sm font-black text-white">動態 QR Code 單次驗票</div>
+                        <div class="text-xs text-slate-400">入場掃描即刻核銷，防偽截圖盜用</div>
+                    </div>
+                </div>
+                <div class="bg-navy-900/70 border border-slate-800 rounded-2xl p-4 flex items-center gap-3.5">
+                    <div class="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center text-xl shrink-0">💳</div>
+                    <div>
+                        <div class="text-sm font-black text-white">多元安全金流與線上退票</div>
+                        <div class="text-xs text-slate-400">支援信用卡、LINE Pay、Apple Pay 即時入帳</div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- PAGE 2: 全部賽程 -->
+        <section id="page-games" class="page-view hidden max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
+            <div class="border-b border-slate-800 pb-6 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                <div>
+                    <h1 class="text-3xl font-black text-white">⚾ 職棒賽事查詢與線上購票</h1>
+                    <p class="text-slate-400 text-sm mt-1">篩選對戰組合、比賽日期與比賽球場</p>
+                </div>
+                <div class="flex flex-wrap gap-3">
+                    <select id="filter-stadium" onchange="applyMatchFilters()" class="bg-navy-800 border border-slate-700 text-sm rounded-xl px-3 py-2 text-slate-200">
+                        <option value="">全部場地</option>
+                        <option value="台北大巨蛋">台北大巨蛋</option>
+                        <option value="天母棒球場">天母棒球場</option>
+                        <option value="台中洲際棒球場">台中洲際棒球場</option>
+                    </select>
+                    <select id="filter-status" onchange="applyMatchFilters()" class="bg-navy-800 border border-slate-700 text-sm rounded-xl px-3 py-2 text-slate-200">
+                        <option value="">全部售票狀態</option>
+                        <option value="售票中">售票中</option>
+                        <option value="尚未開賣">尚未開賣</option>
+                    </select>
+                </div>
+            </div>
+            <div class="grid md:grid-cols-2 lg:grid-cols-3 gap-6" id="games-list-grid"></div>
+        </section>
+
+        <!-- PAGE 3: 步驟式購票流程 -->
+        <section id="page-booking" class="page-view hidden max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
+            <div class="bg-navy-800/80 border border-slate-800 p-4 rounded-2xl shadow-xl">
+                <div class="flex items-center justify-between text-xs sm:text-sm font-bold">
+                    <div id="step-node-1" class="step-node flex items-center gap-2 text-crimson-500">
+                        <span class="w-7 h-7 rounded-full bg-crimson-600 text-white flex items-center justify-center font-black">1</span>
+                        <span>選擇區域與票種</span>
+                    </div>
+                    <div class="h-0.5 flex-1 bg-slate-700 mx-2"></div>
+                    <div id="step-node-2" class="step-node flex items-center gap-2 text-slate-500">
+                        <span class="w-7 h-7 rounded-full bg-slate-700 text-white flex items-center justify-center font-black">2</span>
+                        <span>互動劃位選座</span>
+                    </div>
+                    <div class="h-0.5 flex-1 bg-slate-700 mx-2"></div>
+                    <div id="step-node-3" class="step-node flex items-center gap-2 text-slate-500">
+                        <span class="w-7 h-7 rounded-full bg-slate-700 text-white flex items-center justify-center font-black">3</span>
+                        <span>訂單與優惠確認</span>
+                    </div>
+                    <div class="h-0.5 flex-1 bg-slate-700 mx-2"></div>
+                    <div id="step-node-4" class="step-node flex items-center gap-2 text-slate-500">
+                        <span class="w-7 h-7 rounded-full bg-slate-700 text-white flex items-center justify-center font-black">4</span>
+                        <span>線上安全付款</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="bg-gradient-to-r from-navy-800 to-navy-900 border border-slate-700 p-5 rounded-2xl flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                <div>
+                    <div class="text-xs text-crimson-400 font-bold" id="bk-game-code">G-2026-101</div>
+                    <h2 class="text-xl font-black text-white mt-0.5" id="bk-game-title">中信兄弟 VS 味全龍</h2>
+                    <div class="text-xs text-slate-300 mt-1" id="bk-game-meta">2026/11/14 17:05 ｜ 台北大巨蛋</div>
+                </div>
+                <div id="lock-timer-box" class="hidden bg-amber-500/10 border border-amber-500/30 px-4 py-2 rounded-xl text-amber-400 text-right">
+                    <div class="text-[10px] uppercase font-bold tracking-wider">🔒 防超賣座位保留倒數</div>
+                    <div class="text-lg font-black font-mono" id="lock-countdown">10:00</div>
+                </div>
+            </div>
+
+            <!-- Step 1 -->
+            <div id="booking-step-1" class="booking-substep space-y-6">
+                <div class="bg-navy-800/50 border border-slate-800 p-6 rounded-2xl space-y-6">
+                    <h3 class="text-lg font-bold text-white">1. 選擇看台區域與票價</h3>
+                    <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-4" id="zone-selector-grid"></div>
+
+                    <div class="border-t border-slate-700/60 pt-6 space-y-4">
+                        <h3 class="text-lg font-bold text-white">2. 選擇票種與張數（單筆上限 4 張）</h3>
+                        <div class="grid md:grid-cols-3 gap-4">
+                            <div class="bg-navy-900 border border-slate-700 p-4 rounded-xl space-y-2">
+                                <div class="font-bold text-white">全票 (Standard)</div>
+                                <div class="text-xs text-slate-400">一般成年觀眾適用</div>
+                                <select id="qty-full" onchange="calculateStep1Total()" class="w-full bg-navy-800 border border-slate-700 rounded-lg p-2 text-sm text-white mt-2">
+                                    <option value="0">0 張</option>
+                                    <option value="1" selected>1 張</option>
+                                    <option value="2">2 張</option>
+                                    <option value="3">3 張</option>
+                                    <option value="4">4 張</option>
+                                </select>
+                            </div>
+                            <div class="bg-navy-900 border border-slate-700 p-4 rounded-xl space-y-2">
+                                <div class="font-bold text-white">學生票 (Student - 8折)</div>
+                                <div class="text-xs text-slate-400">憑有效學生證入場</div>
+                                <select id="qty-student" onchange="calculateStep1Total()" class="w-full bg-navy-800 border border-slate-700 rounded-lg p-2 text-sm text-white mt-2">
+                                    <option value="0" selected>0 張</option>
+                                    <option value="1">1 張</option>
+                                    <option value="2">2 張</option>
+                                </select>
+                            </div>
+                            <div class="bg-navy-900 border border-slate-700 p-4 rounded-xl space-y-2">
+                                <div class="font-bold text-white">身障優待票 (5折)</div>
+                                <div class="text-xs text-slate-400">身障證明及必要陪同者</div>
+                                <select id="qty-concession" onchange="calculateStep1Total()" class="w-full bg-navy-800 border border-slate-700 rounded-lg p-2 text-sm text-white mt-2">
+                                    <option value="0" selected>0 張</option>
+                                    <option value="1">1 張</option>
+                                    <option value="2">2 張</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="flex justify-between items-center bg-navy-800 p-4 rounded-xl border border-slate-700">
+                    <div>
+                        <span class="text-slate-400 text-xs">已選張數小計：</span>
+                        <div class="text-lg font-black text-white"><span id="step1-ticket-count">1</span> 張票 ｜ 試算金額 NT$ <span id="step1-total-price">1,200</span></div>
+                    </div>
+                    <button onclick="goToBookingStep(2)" class="bg-crimson-600 hover:bg-crimson-700 text-white font-extrabold px-6 py-3 rounded-xl transition">
+                        前往劃位選座 &rarr;
+                    </button>
+                </div>
+            </div>
+
+            <!-- Step 2 -->
+            <div id="booking-step-2" class="booking-substep hidden space-y-6">
+                <div class="bg-navy-800/60 border border-slate-800 p-6 rounded-2xl space-y-6">
+                    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+                        <div>
+                            <h3 class="text-lg font-bold text-white">互動式球場座位劃位圖</h3>
+                            <p class="text-xs text-slate-400 mt-0.5">點擊綠色格子劃位，系統將為您鎖定此座位 10 分鐘</p>
+                        </div>
+                        <div class="flex items-center gap-3 text-xs font-bold">
+                            <div class="flex items-center gap-1"><span class="w-3.5 h-3.5 rounded bg-turf-500"></span><span>可選</span></div>
+                            <div class="flex items-center gap-1"><span class="w-3.5 h-3.5 rounded bg-blue-500"></span><span>已選</span></div>
+                            <div class="flex items-center gap-1"><span class="w-3.5 h-3.5 rounded bg-amber-500"></span><span>鎖定中</span></div>
+                            <div class="flex items-center gap-1"><span class="w-3.5 h-3.5 rounded bg-red-500/50"></span><span>已售出</span></div>
+                        </div>
+                    </div>
+                    <div class="w-full bg-slate-900 border border-slate-800 py-3 rounded-xl text-center text-xs font-bold text-slate-400 tracking-widest uppercase">
+                        ⚾ FIELD / 本壘與內野打擊區方向 ⚾
+                    </div>
+                    <div class="overflow-x-auto py-4">
+                        <div class="min-w-[500px] flex flex-col items-center space-y-2" id="seat-matrix"></div>
+                    </div>
+                </div>
+
+                <div class="flex justify-between items-center bg-navy-800 p-4 rounded-xl border border-slate-700">
+                    <button onclick="goToBookingStep(1)" class="text-slate-300 hover:text-white px-4 py-2 font-bold text-sm">&larr; 上一步 (調整票種)</button>
+                    <div class="text-right">
+                        <div class="text-xs text-slate-400">已選定座位：<span id="selected-seat-labels" class="font-bold text-white">尚未選取</span></div>
+                        <button id="btn-step2-next" onclick="goToBookingStep(3)" disabled class="mt-1 bg-crimson-600 disabled:opacity-40 hover:bg-crimson-700 text-white font-extrabold px-6 py-2.5 rounded-xl transition">
+                            確認座位並填寫資料 &rarr;
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Step 3 -->
+            <div id="booking-step-3" class="booking-substep hidden space-y-6">
+                <div class="grid md:grid-cols-12 gap-6">
+                    <div class="md:col-span-7 bg-navy-800/60 border border-slate-800 p-6 rounded-2xl space-y-4">
+                        <h3 class="text-lg font-bold text-white border-b border-slate-700 pb-3">購票項目對帳明細</h3>
+                        <div class="space-y-3 text-sm">
+                            <div class="flex justify-between"><span class="text-slate-400">比賽項目：</span><span class="font-bold text-white" id="confirm-match-name"></span></div>
+                            <div class="flex justify-between"><span class="text-slate-400">比賽場地與時間：</span><span class="text-slate-200" id="confirm-match-time"></span></div>
+                            <div class="flex justify-between"><span class="text-slate-400">選擇區域與座位：</span><span class="font-bold text-turf-400" id="confirm-seat-desc"></span></div>
+                        </div>
+                        <div class="border-t border-slate-700 pt-4 space-y-2">
+                            <label class="text-xs font-bold text-slate-300">優惠代碼套用</label>
+                            <div class="flex gap-2">
+                                <input type="text" id="coupon-code-input" placeholder="輸入 BASEBALL2026 或 VIP85" class="flex-1 bg-navy-900 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white uppercase">
+                                <button onclick="applyCouponCode()" class="bg-slate-700 hover:bg-slate-600 text-white text-xs font-bold px-4 rounded-xl">套用折扣</button>
+                            </div>
+                            <div class="text-[11px] text-slate-400">可用折扣碼：<code class="text-amber-400">BASEBALL2026</code> (折 NT$100) 或 <code class="text-amber-400">VIP85</code> (享 85 折)</div>
+                        </div>
+                    </div>
+
+                    <div class="md:col-span-5 bg-navy-800/90 border border-slate-700 p-6 rounded-2xl space-y-4">
+                        <h3 class="text-lg font-bold text-white border-b border-slate-700 pb-3">取票人實名資訊</h3>
+                        <div class="space-y-3 text-xs">
+                            <div><label class="block text-slate-400 font-bold mb-1">取票人姓名 *</label><input type="text" id="buyer-name" value="陳小明" class="w-full bg-navy-900 border border-slate-700 rounded-lg p-2.5 text-white"></div>
+                            <div><label class="block text-slate-400 font-bold mb-1">聯絡電話 *</label><input type="text" id="buyer-phone" value="0912-345-678" class="w-full bg-navy-900 border border-slate-700 rounded-lg p-2.5 text-white"></div>
+                            <div><label class="block text-slate-400 font-bold mb-1">電子信箱 *</label><input type="email" id="buyer-email" value="jayson@example.com" class="w-full bg-navy-900 border border-slate-700 rounded-lg p-2.5 text-white"></div>
+                        </div>
+                        <div class="border-t border-slate-700 pt-4 space-y-2 text-sm">
+                            <div class="flex justify-between text-slate-400"><span>小計原價：</span><span>NT$ <span id="summary-subtotal">1,200</span></span></div>
+                            <div class="flex justify-between text-crimson-400"><span>優惠折扣：</span><span>- NT$ <span id="summary-discount">0</span></span></div>
+                            <div class="flex justify-between text-base font-black text-white pt-2 border-t border-slate-700/60">
+                                <span>最終應付總額：</span><span class="text-crimson-500 text-xl">NT$ <span id="summary-grandtotal">1,200</span></span>
+                            </div>
+                        </div>
+                        <button onclick="goToBookingStep(4)" class="w-full bg-crimson-600 hover:bg-crimson-700 text-white font-extrabold py-3 rounded-xl transition">前往線上安全付款 &rarr;</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Step 4 -->
+            <div id="booking-step-4" class="booking-substep hidden space-y-6">
+                <div class="max-w-xl mx-auto bg-navy-800 border border-slate-700 p-8 rounded-2xl space-y-6 shadow-2xl">
+                    <div class="text-center space-y-1">
+                        <span class="bg-turf-500/20 text-turf-400 text-xs font-bold px-3 py-1 rounded-full">SSL 256-bit 加密交易環境</span>
+                        <h3 class="text-2xl font-black text-white">選擇線上付款管道</h3>
+                    </div>
+                    <div class="grid grid-cols-3 gap-3">
+                        <button onclick="selectPayMethod('card')" id="paytab-card" class="pay-tab bg-crimson-600 text-white font-bold text-xs p-3 rounded-xl border border-crimson-500">💳 信用卡</button>
+                        <button onclick="selectPayMethod('linepay')" id="paytab-linepay" class="pay-tab bg-navy-900 text-slate-400 font-bold text-xs p-3 rounded-xl border border-slate-700">🟢 LINE Pay</button>
+                        <button onclick="selectPayMethod('applepay')" id="paytab-applepay" class="pay-tab bg-navy-900 text-slate-400 font-bold text-xs p-3 rounded-xl border border-slate-700">🍎 Apple Pay</button>
+                    </div>
+                    <div class="space-y-3 text-xs">
+                        <div>
+                            <label class="block text-slate-400 mb-1 font-bold">信用卡號</label>
+                            <input type="text" value="4000 •••• •••• 8888" class="w-full bg-navy-900 border border-slate-700 p-3 rounded-xl text-white font-mono">
+                        </div>
+                        <div class="grid grid-cols-2 gap-3">
+                            <div><label class="block text-slate-400 mb-1 font-bold">有效期限</label><input type="text" value="12 / 29" class="w-full bg-navy-900 border border-slate-700 p-3 rounded-xl text-white font-mono"></div>
+                            <div><label class="block text-slate-400 mb-1 font-bold">安全碼</label><input type="text" value="888" class="w-full bg-navy-900 border border-slate-700 p-3 rounded-xl text-white font-mono"></div>
+                        </div>
+                    </div>
+                    <button id="btn-submit-payment" onclick="processPaymentSimulation()" class="w-full bg-gradient-to-r from-turf-600 to-turf-500 text-navy-950 font-black py-4 rounded-xl text-base transition">
+                        確認交易付款 NT$ <span id="pay-button-amount">1,100</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Step 5 -->
+            <div id="booking-step-5" class="booking-substep hidden space-y-6 text-center py-8">
+                <div class="max-w-md mx-auto bg-navy-800 border border-slate-700 p-8 rounded-2xl space-y-6 shadow-2xl">
+                    <div class="w-16 h-16 bg-turf-500/20 text-turf-400 rounded-full flex items-center justify-center text-3xl mx-auto">✓</div>
+                    <h2 class="text-2xl font-black text-white">購票完成！電子票券已發行</h2>
+                    <div class="bg-navy-900 p-4 rounded-xl text-left text-xs space-y-2 border border-slate-800 font-mono">
+                        <div class="flex justify-between"><span class="text-slate-500">訂單編號：</span><span class="text-amber-400 font-bold" id="success-ord-id"></span></div>
+                        <div class="flex justify-between"><span class="text-slate-500">實付金額：</span><span class="text-white font-bold" id="success-ord-amt"></span></div>
+                    </div>
+                    <button onclick="navigateTo('my-tickets')" class="w-full bg-crimson-600 hover:bg-crimson-700 text-white font-extrabold py-3.5 rounded-xl transition">📲 前往電子票夾檢視 QR Code</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- PAGE 4: 電子票夾 -->
+        <section id="page-my-tickets" class="page-view hidden max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
+            <div class="border-b border-slate-800 pb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                    <h1 class="text-3xl font-black text-white">📱 我的數位電子票夾</h1>
+                    <p class="text-slate-400 text-sm mt-1">入場請出示 QR Code 供現場閘口人員掃描，每張票券限單次入場</p>
+                </div>
+                <button onclick="startBookingFlow('G-2026-101')" class="bg-crimson-600 hover:bg-crimson-500 text-white font-bold text-xs px-4 py-2.5 rounded-xl">+ 加購其他場次門票</button>
+            </div>
+            <div class="grid md:grid-cols-2 gap-8" id="my-tickets-container"></div>
+        </section>
+
+        <!-- PAGE 5: 訂單查詢 -->
+        <section id="page-my-orders" class="page-view hidden max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
+            <div class="border-b border-slate-800 pb-6">
+                <h1 class="text-3xl font-black text-white">🧾 歷史訂單與退票服務</h1>
+            </div>
+            <div class="bg-navy-800/80 border border-slate-800 rounded-2xl overflow-hidden">
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-sm text-slate-300">
+                        <thead class="bg-navy-950 text-xs uppercase text-slate-400 font-bold border-b border-slate-800">
+                            <tr>
+                                <th class="p-4">訂單編號</th><th class="p-4">日期</th><th class="p-4">賽事</th>
+                                <th class="p-4">座位</th><th class="p-4">金額</th><th class="p-4">狀態</th><th class="p-4">操作</th>
+                            </tr>
+                        </thead>
+                        <tbody id="my-orders-table-body" class="divide-y divide-slate-800"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- PAGE 6: 參賽球隊 -->
+        <section id="page-teams" class="page-view hidden max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
+            <h1 class="text-3xl font-black text-white border-b border-slate-800 pb-6">🦁 JCBL 職棒參賽球隊</h1>
+            <div class="grid md:grid-cols-2 lg:grid-cols-3 gap-6" id="teams-grid"></div>
+        </section>
+
+        <!-- PAGE 7: 主場交通 -->
+        <section id="page-stadiums" class="page-view hidden max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
+            <h1 class="text-3xl font-black text-white border-b border-slate-800 pb-6">🏟️ 比賽場館與交通指引</h1>
+            <div class="grid md:grid-cols-2 gap-8" id="stadiums-grid"></div>
+        </section>
+
+        <!-- PAGE 8: 購票須知 -->
+        <section id="page-faq" class="page-view hidden max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
+            <h1 class="text-3xl font-black text-white border-b border-slate-800 pb-6">❓ 購票規章與常見問題</h1>
+            <div class="space-y-4" id="faq-accordion"></div>
+        </section>
+
+        <!-- PAGE 9: 營運中心 -->
+        <section id="page-admin" class="page-view hidden max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+            <div class="bg-navy-800 border border-slate-700 p-6 rounded-2xl flex flex-wrap justify-between items-center gap-4">
+                <div>
+                    <span class="bg-amber-500/20 text-amber-400 px-3 py-0.5 rounded-full text-xs font-bold">📊 JCBL OPERATIONS CONSOLE</span>
+                    <h1 class="text-2xl font-black text-white mt-1">售票營運數據控制台與核心資料架構</h1>
+                </div>
+                <div class="flex gap-2">
+                    <button onclick="switchAdminTab('dash')" class="bg-crimson-600 text-white font-bold text-xs px-4 py-2 rounded-xl">即時營運指標</button>
+                    <button onclick="switchAdminTab('db')" class="bg-navy-900 text-slate-300 font-bold text-xs px-4 py-2 rounded-xl">20 張核心資料表</button>
+                </div>
+            </div>
+            <div id="adm-tab-dash" class="adm-subtab grid grid-cols-2 lg:grid-cols-4 gap-4">
+                <div class="bg-navy-800 border border-slate-800 p-5 rounded-2xl"><div class="text-xs text-slate-400">累積售票總營收</div><div class="text-2xl font-black text-turf-400 mt-1">NT$ 8,420,000</div></div>
+                <div class="bg-navy-800 border border-slate-800 p-5 rounded-2xl"><div class="text-xs text-slate-400">總售出門票張數</div><div class="text-2xl font-black text-white mt-1">11,480 張</div></div>
+                <div class="bg-navy-800 border border-slate-800 p-5 rounded-2xl"><div class="text-xs text-slate-400">閘口驗票完成率</div><div class="text-2xl font-black text-amber-400 mt-1">88.6%</div></div>
+                <div class="bg-navy-800 border border-slate-800 p-5 rounded-2xl"><div class="text-xs text-slate-400">搶票併發最高負載</div><div class="text-2xl font-black text-crimson-500 mt-1">14,200 Req/s</div></div>
+            </div>
+            <div id="adm-tab-db" class="adm-subtab hidden bg-navy-800 border border-slate-800 p-6 rounded-2xl">
+                <div class="grid md:grid-cols-2 lg:grid-cols-4 gap-3 text-xs" id="db-tables-grid"></div>
+            </div>
+        </section>
+    </main>
+
+    <!-- Scan Modal -->
+    <div id="scan-modal" class="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-navy-800 border border-slate-700 max-w-sm w-full p-6 rounded-2xl space-y-4 text-center shadow-2xl">
+            <div id="scan-modal-icon" class="text-4xl">✅</div>
+            <h3 id="scan-modal-title" class="text-xl font-bold text-white">驗票結果</h3>
+            <p id="scan-modal-msg" class="text-xs text-slate-300 leading-relaxed"></p>
+            <button onclick="document.getElementById('scan-modal').classList.add('hidden')" class="w-full bg-slate-700 hover:bg-slate-600 text-white font-bold py-2.5 rounded-xl text-xs">關閉視窗</button>
+        </div>
+    </div>
+
+    <!-- 商業級頁尾 -->
+    <footer class="bg-navy-950 border-t border-slate-800/90 py-10 text-slate-400 text-xs">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid sm:grid-cols-3 gap-6">
+            <div class="space-y-1.5">
+                <div class="font-black text-white text-sm">⚾ JCBL 職棒官方賽事售票網</div>
+                <p class="text-slate-500 leading-relaxed">提供全台職棒賽事線上選位、安全金流結帳與動態 QR Code 數位入場服務。</p>
+            </div>
+            <div class="space-y-1.5">
+                <div class="font-bold text-slate-200">服務與客服專線</div>
+                <div>客服信箱：service@jcbl-tickets.tw</div>
+                <div>服務時間：週一至週日 10:00 – 21:00</div>
+            </div>
+            <div class="space-y-1.5 sm:text-right">
+                <div class="font-bold text-slate-200">快速連結</div>
+                <div class="flex sm:justify-end gap-4 text-slate-400">
+                    <button onclick="navigateTo('faq')" class="hover:text-white">退換票規定</button>
+                    <button onclick="navigateTo('stadiums')" class="hover:text-white">球場交通指南</button>
+                    <button onclick="navigateTo('admin')" class="hover:text-amber-400">營運後台</button>
+                </div>
+            </div>
+        </div>
+    </footer>
+
+    <script>
+        const APP_STATE = {
+            islands: [
+                {
+                    num: '01',
+                    unit: '站點一',
+                    title: '售票啟航碼頭',
+                    subtitle: '2026 總冠軍賽焦點門票',
+                    pos: [3.2, 0, -2.5],
+                    radius: 1.08,
+                    roofColor: 0x1d4ed8,
+                    desc: '年度總冠軍系列賽火熱開賣！支援全票、學生票 8 折與身障優待票 5 折，立即進入選位搶購首戰席次。',
+                    btnText: '🎟️ 立即搶購總冠軍賽 G1 門票',
+                    action: () => startBookingFlow('G-2026-101'),
+                    metrics: [
+                        ['焦點對戰', '中信兄弟 🐘 VS 味全龍 🐉'],
+                        ['比賽場館', '台北大巨蛋 · 11/14 (六) 17:05'],
+                        ['票價級距', 'NT$ 500 – NT$ 1,500']
+                    ]
+                },
+                {
+                    num: '02',
+                    unit: '站點二',
+                    title: '賽事查詢工坊',
+                    subtitle: '全聯盟賽程與場地篩選',
+                    pos: [3.4, 0, 0.25],
+                    radius: 1.15,
+                    roofColor: 0x0f766e,
+                    desc: '瀏覽近期所有例行賽與主題日賽程，可依比賽場館與售票狀態快速篩選並一鍵進入訂票。',
+                    btnText: '⚾ 瀏覽全部賽事與開賣時間',
+                    action: () => navigateTo('games'),
+                    metrics: [
+                        ['開賣中場次', '3 場熱賣中 / 1 場即將開賣'],
+                        ['週末主題日', '味全龍 VS 統一7-ELEVEn獅'],
+                        ['單筆限購', '每筆訂單最多可選購 4 張']
+                    ]
+                },
+                {
+                    num: '03',
+                    unit: '站點三',
+                    title: '巨蛋選位競技場',
+                    subtitle: '看台分區與 10 分鐘保留劃位',
+                    pos: [0.35, 0, 0.9],
+                    radius: 1.32,
+                    roofColor: 0xd97706,
+                    desc: '自由挑選內野熱區、內野一般區、外野應援區與家庭席，點擊座位後立即鎖定 10 分鐘防止超賣。',
+                    btnText: '💺 進入互動式看台劃位',
+                    action: () => startBookingFlow('G-2026-102'),
+                    metrics: [
+                        ['防超賣機制', '點選座位即時鎖定 10 分鐘'],
+                        ['優惠代碼', 'BASEBALL2026 / VIP85'],
+                        ['支援金流', '信用卡 / LINE Pay / Apple Pay']
+                    ]
+                },
+                {
+                    num: '04',
+                    unit: '站點四',
+                    title: '主場與球隊巡禮',
+                    subtitle: '6 支職棒勁旅與球場交通',
+                    pos: [-0.95, 0, 3.1],
+                    radius: 1.2,
+                    roofColor: 0x1e40af,
+                    desc: '查詢中信兄弟、味全龍、統一獅、樂天桃猿、富邦悍將與台鋼雄鷹主場配置與捷運／高鐵交通指引。',
+                    btnText: '🏟️ 查看各球場地址與交通資訊',
+                    action: () => navigateTo('stadiums'),
+                    metrics: [
+                        ['聯盟隊伍', '6 支職棒一軍勁旅完整介紹'],
+                        ['指標場館', '台北大巨蛋（容納 40,000 人）'],
+                        ['入場須知', '開賽前 90 分鐘開放觀眾進場']
+                    ]
+                },
+                {
+                    num: '05',
+                    unit: '站點五',
+                    title: '電子票夾與驗票中心',
+                    subtitle: 'QR Code 快速通關與訂單管理',
+                    pos: [-3.4, 0, 1.3],
+                    radius: 1.08,
+                    roofColor: 0xe11d48,
+                    desc: '管理已購買的數位電子票券、體驗閘口 QR Code 單次掃描通關，或查詢歷史訂單與辦理線上退票。',
+                    btnText: '📱 開啟我的電子票夾',
+                    action: () => navigateTo('my-tickets'),
+                    metrics: [
+                        ['持有電子票券', '目前共 2 張可檢視 QR Code'],
+                        ['驗票防護', '單次掃描核銷，杜絕重複入場'],
+                        ['退票規定', '開賽前 4 日可線上申請退票']
+                    ]
+                }
+            ],
+            activeIslandIdx: 0,
+            layers: { labels: true, bridges: true, trees: true },
+            matches: [
+                { id: 'G-2026-101', home: '中信兄弟', away: '味全龍', homeLogo: '🐘', awayLogo: '🐉', stadium: '台北大巨蛋', date: '2026-11-14', time: '17:05', status: '售票中', badge: '總冠軍 G1' },
+                { id: 'G-2026-102', home: '味全龍', away: '統一7-ELEVEn獅', homeLogo: '🐉', awayLogo: '🦁', stadium: '台北大巨蛋', date: '2026-11-15', time: '17:05', status: '售票中', badge: '週末主題日' },
+                { id: 'G-2026-103', home: '樂天桃猿', away: '富邦悍將', homeLogo: '🐒', awayLogo: '🛡️', stadium: '天母棒球場', date: '2026-11-20', time: '18:35', status: '售票中', badge: '雙北對決' },
+                { id: 'G-2026-104', home: '台鋼雄鷹', away: '中信兄弟', homeLogo: '🦅', awayLogo: '🐘', stadium: '台中洲際棒球場', date: '2026-11-21', time: '17:05', status: '尚未開賣', badge: '即將開賣' }
+            ],
+            zones: [
+                { id: 'z1', name: '內野熱區 (1F)', price: 1200, desc: '應援舞台第一排視覺最佳區' },
+                { id: 'z2', name: '內野一般區 (2F)', price: 800, desc: '全景打擊與內野鳥瞰區' },
+                { id: 'z3', name: '外野應援區', price: 500, desc: '熱血應援與全壘打牆第一線' },
+                { id: 'z4', name: '家庭席 (4人套票)', price: 1500, desc: '專屬獨立沙發與餐桌空間' }
+            ],
+            userTickets: [
+                { ticketCode: 'TCK-882910-01', matchName: '中信兄弟 VS 味全龍', date: '2026-11-14 17:05', stadium: '台北大巨蛋', seat: '內野熱區 - 1排 5號', scanned: false, scanTime: null },
+                { ticketCode: 'TCK-882910-02', matchName: '中信兄弟 VS 味全龍', date: '2026-11-14 17:05', stadium: '台北大巨蛋', seat: '內野熱區 - 1排 6號', scanned: true, scanTime: '2026-11-14 16:20' }
+            ],
+            userOrders: [
+                { orderNo: 'ORD-20261113-01', buyDate: '2026-11-13', matchName: '中信兄弟 VS 味全龍', seatDesc: '內野熱區 2張', total: 2400, payStatus: '已付款' }
+            ],
+            dbTables: [
+                'Users (會員)', 'Admins (管理員)', 'Teams (球隊)', 'Stadiums (球場)',
+                'SeatSections (座位區)', 'Seats (個別座位)', 'Games (比賽賽程)', 'TicketTypes (票價票種)',
+                'Orders (訂單)', 'OrderDetails (訂單明細)', 'Payments (金流紀錄)', 'Tickets (電子票券)',
+                'Refunds (退款)', 'Coupons (優惠券)', 'UserCoupons (會員優惠券)', 'Favorites (收藏)',
+                'Announcements (公告)', 'CheckIns (驗票紀錄)', 'Notifications (通知)', 'AdminLogs (稽核日誌)'
+            ],
+            booking: { match: null, zone: null, selectedSeats: [], couponDiscount: 0, timerInterval: null, lockSeconds: 600 }
+        };
+
+        /* ==================== Three.js 深海 Low-Poly 群島場景 ==================== */
+        let scene, camera, renderer, worldGroup, seaMesh, seaBasePositions;
+        let bridgesGroup, treesGroup, ripples = [], islandAnchors = [], clickableMeshes = [], boatMesh;
+        let targetLookAt = new THREE.Vector3(0.15, 0.25, 0.6);
+        let currentLookAt = new THREE.Vector3(0.15, 0.25, 0.6);
+        let boatTargetPos = new THREE.Vector3(3.2, 0.08, -1.25);
+        let isDragging = false, movedDist = 0, prevMouse = { x: 0, y: 0 }, yaw = -0.18, pitch = 0.78, zoomDist = 11.4;
+        const raycaster = new THREE.Raycaster();
+        const pointerNDC = new THREE.Vector2();
+
+        function initThreeIslands() {
+            const container = document.getElementById('map3d-canvas-wrap');
+            if (!container || renderer) return;
+
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x050d1a);
+            scene.fog = new THREE.FogExp2(0x050d1a, 0.038);
+
+            camera = new THREE.PerspectiveCamera(42, container.clientWidth / container.clientHeight, 0.1, 100);
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(container.clientWidth, container.clientHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            container.appendChild(renderer.domElement);
+
+            const hemiLight = new THREE.HemisphereLight(0x93c5fd, 0x0f172a, 1.15);
+            const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.25);
+            dirLight.position.set(7, 13, 8);
+            scene.add(hemiLight, dirLight);
+
+            worldGroup = new THREE.Group();
+            scene.add(worldGroup);
+
+            const seaGeo = new THREE.PlaneGeometry(52, 52, 48, 48);
+            seaGeo.rotateX(-Math.PI / 2);
+            seaBasePositions = seaGeo.attributes.position.array.slice();
+            const seaMat = new THREE.MeshStandardMaterial({ color: 0x091a32, roughness: 0.45, metalness: 0.2, flatShading: true });
+            seaMesh = new THREE.Mesh(seaGeo, seaMat);
+            worldGroup.add(seaMesh);
+
+            bridgesGroup = new THREE.Group();
+            treesGroup = new THREE.Group();
+            worldGroup.add(bridgesGroup, treesGroup);
+
+            const overlayLayer = document.getElementById('pill-overlay-layer');
+            overlayLayer.innerHTML = '';
+            islandAnchors = [];
+            clickableMeshes = [];
+            ripples = [];
+
+            APP_STATE.islands.forEach((isl, idx) => {
+                const [ix, , iz] = isl.pos;
+                const islandGroup = new THREE.Group();
+                islandGroup.position.set(ix, 0, iz);
+
+                // 水面波紋光圈
+                const ringGeo = new THREE.RingGeometry(isl.radius + 0.06, isl.radius + 0.2, 24);
+                ringGeo.rotateX(-Math.PI / 2);
+                const ringMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.24, side: THREE.DoubleSide });
+                const ring = new THREE.Mesh(ringGeo, ringMat);
+                ring.position.y = 0.025;
+                islandGroup.add(ring);
+                ripples.push({ mesh: ring, phase: idx * 1.3 });
+
+                // 沙灘與草地底座
+                const sand = new THREE.Mesh(
+                    new THREE.CylinderGeometry(isl.radius * 0.88, isl.radius, 0.16, 9),
+                    new THREE.MeshStandardMaterial({ color: 0xd6c7a9, flatShading: true, roughness: 0.85 })
+                );
+                sand.position.y = 0.08;
+                sand.userData.islandIdx = idx;
+
+                const grass = new THREE.Mesh(
+                    new THREE.CylinderGeometry(isl.radius * 0.76, isl.radius * 0.84, 0.14, 9),
+                    new THREE.MeshStandardMaterial({ color: 0x3b634b, flatShading: true, roughness: 0.8 })
+                );
+                grass.position.y = 0.2;
+                grass.userData.islandIdx = idx;
+                islandGroup.add(sand, grass);
+                clickableMeshes.push(sand, grass);
+
+                // 各島專屬地標建築
+                if (idx === 0) {
+                    // 01 碼頭燈塔
+                    const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.22, 0.65, 6), new THREE.MeshStandardMaterial({ color: 0xf8fafc, flatShading: true }));
+                    tower.position.set(0.18, 0.56, -0.15);
+                    const beacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.13, 0), new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xf59e0b, emissiveIntensity: 0.6 }));
+                    beacon.position.set(0.18, 0.96, -0.15);
+                    const pier = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.08, 0.55), new THREE.MeshStandardMaterial({ color: 0x92400e, flatShading: true }));
+                    pier.position.set(-0.18, 0.18, 0.55);
+                    [tower, beacon, pier].forEach(m => { m.userData.islandIdx = idx; islandGroup.add(m); clickableMeshes.push(m); });
+                } else if (idx === 2) {
+                    // 03 巨蛋棒球場（草皮＋看台＋白色穹頂）
+                    const field = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.06, 12), new THREE.MeshStandardMaterial({ color: 0x10b981, flatShading: true }));
+                    field.position.y = 0.29;
+                    const standRing = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.11, 6, 12), new THREE.MeshStandardMaterial({ color: 0xe11d48, flatShading: true }));
+                    standRing.rotation.x = Math.PI / 2;
+                    standRing.position.y = 0.36;
+                    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.45, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xf8fafc, transparent: true, opacity: 0.72, flatShading: true }));
+                    dome.position.y = 0.36;
+                    [field, standRing, dome].forEach(m => { m.userData.islandIdx = idx; islandGroup.add(m); clickableMeshes.push(m); });
+                } else {
+                    const body = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.36, 0.52), new THREE.MeshStandardMaterial({ color: 0xe2e8f0, flatShading: true }));
+                    body.position.y = 0.44;
+                    const roof = new THREE.Mesh(new THREE.ConeGeometry(0.52, 0.32, 4), new THREE.MeshStandardMaterial({ color: isl.roofColor, flatShading: true }));
+                    roof.rotation.y = Math.PI / 4;
+                    roof.position.y = 0.76;
+                    [body, roof].forEach(m => { m.userData.islandIdx = idx; islandGroup.add(m); clickableMeshes.push(m); });
+                }
+
+                // 環島 Low-Poly 小樹
+                const treeCount = 7;
+                for (let t = 0; t < treeCount; t++) {
+                    const angle = (t / treeCount) * Math.PI * 2 + idx * 0.4;
+                    const dist = isl.radius * 0.68;
+                    const tree = new THREE.Group();
+                    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.14, 5), new THREE.MeshStandardMaterial({ color: 0x78350f, flatShading: true }));
+                    trunk.position.y = 0.31;
+                    const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(0.13, 0), new THREE.MeshStandardMaterial({ color: t % 2 === 0 ? 0x22c55e : 0x15803d, flatShading: true }));
+                    crown.position.y = 0.45;
+                    tree.add(trunk, crown);
+                    tree.position.set(ix + Math.cos(angle) * dist, 0, iz + Math.sin(angle) * dist);
+                    treesGroup.add(tree);
+                }
+
+                worldGroup.add(islandGroup);
+
+                const anchor = new THREE.Object3D();
+                anchor.position.set(ix, 1.15, iz);
+                worldGroup.add(anchor);
+                islandAnchors.push(anchor);
+
+                const pill = document.createElement('div');
+                pill.className = `island-pill pointer-events-auto ${idx === APP_STATE.activeIslandIdx ? 'active' : ''}`;
+                pill.id = `island-pill-${idx}`;
+                pill.innerHTML = `
+                    <div class="island-pill-num">${isl.num}</div>
+                    <div class="leading-tight">
+                        <div class="font-black text-xs sm:text-sm text-slate-900">${isl.title}</div>
+                        <div class="text-[11px] font-semibold text-slate-500">${isl.subtitle}</div>
+                    </div>
+                `;
+                pill.onclick = () => selectIsland(idx, true);
+                overlayLayer.appendChild(pill);
+            });
+
+            // 跨島木橋
+            for (let i = 0; i < APP_STATE.islands.length - 1; i++) {
+                const p1 = new THREE.Vector3(...APP_STATE.islands[i].pos);
+                const p2 = new THREE.Vector3(...APP_STATE.islands[i + 1].pos);
+                const mid = p1.clone().add(p2).multiplyScalar(0.5);
+                mid.y = 0.28;
+                const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(p1.x, 0.16, p1.z), mid, new THREE.Vector3(p2.x, 0.16, p2.z));
+                const bridge = new THREE.Mesh(new THREE.TubeGeometry(curve, 16, 0.08, 6, false), new THREE.MeshStandardMaterial({ color: 0x92400e, flatShading: true }));
+                bridgesGroup.add(bridge);
+            }
+
+            // 巡航小船
+            boatMesh = new THREE.Group();
+            const hull = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.1, 0.42), new THREE.MeshStandardMaterial({ color: 0xf8fafc, flatShading: true }));
+            hull.position.y = 0.06;
+            const cabin = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.18), new THREE.MeshStandardMaterial({ color: 0xe11d48, flatShading: true }));
+            cabin.position.set(0, 0.16, -0.04);
+            boatMesh.add(hull, cabin);
+            boatMesh.position.set(3.2, 0, -1.25);
+            worldGroup.add(boatMesh);
+
+            const dom = renderer.domElement;
+            dom.addEventListener('pointerdown', e => { isDragging = true; movedDist = 0; prevMouse = { x: e.clientX, y: e.clientY }; });
+            window.addEventListener('pointerup', () => { isDragging = false; });
+            window.addEventListener('pointermove', e => {
+                if (!isDragging) return;
+                const dx = e.clientX - prevMouse.x;
+                const dy = e.clientY - prevMouse.y;
+                movedDist += Math.hypot(dx, dy);
+                yaw -= dx * 0.007;
+                pitch = Math.max(0.32, Math.min(1.22, pitch + dy * 0.006));
+                prevMouse = { x: e.clientX, y: e.clientY };
+            });
+            dom.addEventListener('click', e => {
+                if (movedDist > 6) return;
+                const rect = dom.getBoundingClientRect();
+                pointerNDC.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+                pointerNDC.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+                raycaster.setFromCamera(pointerNDC, camera);
+                const hits = raycaster.intersectObjects(clickableMeshes, false);
+                if (hits.length > 0 && typeof hits[0].object.userData.islandIdx === 'number') {
+                    selectIsland(hits[0].object.userData.islandIdx, true);
+                }
+            });
+            dom.addEventListener('wheel', e => {
+                e.preventDefault();
+                zoomDist = Math.max(4.5, Math.min(15.5, zoomDist + e.deltaY * 0.006));
+            }, { passive: false });
+
+            window.addEventListener('resize', () => {
+                if (!renderer || !camera) return;
+                const w = container.clientWidth, h = container.clientHeight;
+                camera.aspect = w / h;
+                camera.updateProjectionMatrix();
+                renderer.setSize(w, h);
+            });
+
+            animateIslands();
+        }
+
+        function animateIslands() {
+            requestAnimationFrame(animateIslands);
+            if (!renderer || !scene || !camera) return;
+
+            const t = performance.now() * 0.002;
+            if (seaMesh && seaBasePositions) {
+                const posAttr = seaMesh.geometry.attributes.position;
+                for (let i = 0; i < posAttr.count; i++) {
+                    const bx = seaBasePositions[i * 3];
+                    const bz = seaBasePositions[i * 3 + 2];
+                    posAttr.setY(i, Math.sin(bx * 0.8 + t * 1.4) * Math.cos(bz * 0.8 + t) * 0.03);
+                }
+                posAttr.needsUpdate = true;
+            }
+
+            ripples.forEach(r => {
+                const s = 1 + Math.sin(t + r.phase) * 0.05;
+                r.mesh.scale.set(s, s, 1);
+            });
+
+            if (boatMesh) {
+                boatMesh.position.lerp(boatTargetPos, 0.035);
+                boatMesh.position.y = Math.sin(t * 2) * 0.02;
+                const dir = boatTargetPos.clone().sub(boatMesh.position);
+                if (dir.lengthSq() > 0.001) {
+                    boatMesh.rotation.y = Math.atan2(dir.x, dir.z);
+                }
+            }
+
+            currentLookAt.lerp(targetLookAt, 0.08);
+            const camX = currentLookAt.x + zoomDist * Math.sin(pitch) * Math.sin(yaw);
+            const camY = currentLookAt.y + zoomDist * Math.cos(pitch);
+            const camZ = currentLookAt.z + zoomDist * Math.sin(pitch) * Math.cos(yaw);
+            camera.position.lerp(new THREE.Vector3(camX, camY, camZ), 0.08);
+            camera.lookAt(currentLookAt);
+
+            const container = document.getElementById('map3d-canvas-wrap');
+            if (container) {
+                const w = container.clientWidth, h = container.clientHeight;
+                islandAnchors.forEach((anchor, idx) => {
+                    const pill = document.getElementById(`island-pill-${idx}`);
+                    if (!pill) return;
+                    const vec = new THREE.Vector3();
+                    anchor.getWorldPosition(vec);
+                    vec.project(camera);
+                    const x = Math.max(70, Math.min(w - 70, (vec.x * 0.5 + 0.5) * w));
+                    const y = Math.max(44, Math.min(h - 16, (-vec.y * 0.5 + 0.5) * h));
+                    pill.style.left = `${x}px`;
+                    pill.style.top = `${y}px`;
+                    pill.style.display = vec.z > 1 ? 'none' : 'flex';
+                });
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        function selectIsland(idx, flyIn = true) {
+            APP_STATE.activeIslandIdx = idx;
+            const isl = APP_STATE.islands[idx];
+
+            document.querySelectorAll('.island-pill').forEach((el, i) => el.classList.toggle('active', i === idx));
+
+            if (flyIn) {
+                targetLookAt.set(isl.pos[0], 0.35, isl.pos[2]);
+                zoomDist = 6.6;
+                boatTargetPos.set(isl.pos[0] - 1.15, 0, isl.pos[2] + 0.75);
+            }
+            renderJourneyStepper();
+            renderIslandCard();
+        }
+
+        function stepIsland(delta) {
+            const next = (APP_STATE.activeIslandIdx + delta + APP_STATE.islands.length) % APP_STATE.islands.length;
+            selectIsland(next, true);
+        }
+
+        function resetCameraView() {
+            targetLookAt.set(0.15, 0.25, 0.6);
+            zoomDist = 11.4;
+            yaw = -0.18;
+            pitch = 0.78;
+        }
+
+        function toggleLayer(layerName) {
+            APP_STATE.layers[layerName] = !APP_STATE.layers[layerName];
+            if (layerName === 'labels') document.getElementById('pill-overlay-layer').classList.toggle('hidden', !APP_STATE.layers.labels);
+            if (layerName === 'bridges' && bridgesGroup) bridgesGroup.visible = APP_STATE.layers.bridges;
+            if (layerName === 'trees' && treesGroup) treesGroup.visible = APP_STATE.layers.trees;
+            document.getElementById(`layer-btn-${layerName}`).classList.toggle('opacity-40', !APP_STATE.layers[layerName]);
+        }
+
+        function renderJourneyStepper() {
+            const stepper = document.getElementById('journey-stepper');
+            if (!stepper) return;
+            stepper.innerHTML = APP_STATE.islands.map((isl, idx) => {
+                const active = idx === APP_STATE.activeIslandIdx;
+                return `
+                    <button onclick="selectIsland(${idx}, true)" class="text-left px-3 py-2.5 rounded-xl border transition flex items-center gap-2.5 ${
+                        active ? 'bg-crimson-600/20 border-crimson-500 text-white shadow' : 'bg-navy-900/80 border-slate-800 text-slate-400 hover:text-white hover:border-slate-700'
+                    }">
+                        <span class="w-6 h-6 rounded-full text-xs font-black flex items-center justify-center shrink-0 ${active ? 'bg-crimson-600 text-white' : 'bg-slate-800 text-slate-300'}">${isl.num}</span>
+                        <span class="text-xs font-bold truncate">${isl.title}</span>
+                    </button>
+                `;
+            }).join('');
+        }
+
+        function renderIslandCard() {
+            const idx = APP_STATE.activeIslandIdx;
+            const isl = APP_STATE.islands[idx];
+            document.getElementById('card-unit-badge').innerText = `${isl.num} · ${isl.unit}`;
+            document.getElementById('card-route-hint').innerText = `SERVICE 0${idx + 1} / 0${APP_STATE.islands.length}`;
+            document.getElementById('card-island-title').innerText = isl.title;
+            document.getElementById('card-island-subtitle').innerText = isl.subtitle;
+            document.getElementById('card-island-desc').innerText = isl.desc;
+            document.getElementById('card-primary-btn').innerText = isl.btnText;
+
+            document.getElementById('card-dynamic-data').innerHTML = isl.metrics.map(([k, v]) => `
+                <div class="flex justify-between gap-2 border-b border-slate-700/50 last:border-0 pb-1.5 last:pb-0">
+                    <span class="text-slate-400 shrink-0">${k}</span>
+                    <span class="font-bold text-white text-right">${v}</span>
+                </div>
+            `).join('');
+        }
+
+        function renderHomeFeaturedGames() {
+            const grid = document.getElementById('home-featured-games');
+            if (!grid) return;
+            grid.innerHTML = APP_STATE.matches.map(m => `
+                <div class="bg-navy-900/90 border border-slate-800 hover:border-crimson-500/50 rounded-2xl p-5 flex flex-col justify-between space-y-4 transition">
+                    <div class="space-y-3">
+                        <div class="flex justify-between items-center text-[11px]">
+                            <span class="bg-slate-800 text-slate-300 px-2 py-0.5 rounded font-bold">${m.badge}</span>
+                            <span class="font-bold ${m.status === '售票中' ? 'text-turf-400' : 'text-amber-400'}">● ${m.status}</span>
+                        </div>
+                        <div class="flex items-center justify-between py-1">
+                            <div class="text-center"><div class="text-2xl">${m.homeLogo}</div><div class="text-xs font-black text-white mt-1">${m.home}</div></div>
+                            <div class="text-sm font-black text-slate-500">VS</div>
+                            <div class="text-center"><div class="text-2xl">${m.awayLogo}</div><div class="text-xs font-black text-white mt-1">${m.away}</div></div>
+                        </div>
+                        <div class="text-[11px] text-slate-400 space-y-0.5 border-t border-slate-800 pt-2.5">
+                            <div>🏟️ ${m.stadium}</div>
+                            <div>📅 ${m.date} ${m.time} 開賽</div>
+                        </div>
+                    </div>
+                    <button onclick="startBookingFlow('${m.id}')" ${m.status !== '售票中' ? 'disabled' : ''} class="w-full bg-crimson-600 hover:bg-crimson-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-black py-2.5 rounded-xl text-xs transition">
+                        ${m.status === '售票中' ? '立即選位購票 →' : '尚未開賣'}
+                    </button>
+                </div>
+            `).join('');
+        }
+
+        function executeIslandAction() {
+            const isl = APP_STATE.islands[APP_STATE.activeIslandIdx];
+            if (isl && isl.action) isl.action();
+        }
+
+        /* ==================== 導覽與售票系統邏輯 ==================== */
+        function navigateTo(pageId) {
+            document.querySelectorAll('.page-view').forEach(el => el.classList.add('hidden'));
+            const target = document.getElementById(`page-${pageId}`);
+            if (target) target.classList.remove('hidden');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+
+            if (pageId === 'home') {
+                renderJourneyStepper();
+                renderIslandCard();
+                renderHomeFeaturedGames();
+                setTimeout(initThreeIslands, 50);
+            }
+            if (pageId === 'games') applyMatchFilters();
+            if (pageId === 'my-tickets') renderMyTickets();
+            if (pageId === 'my-orders') renderMyOrders();
+            if (pageId === 'teams') renderTeams();
+            if (pageId === 'stadiums') renderStadiums();
+            if (pageId === 'faq') renderFAQ();
+            if (pageId === 'admin') renderAdmin();
+        }
+
+        function toggleMobileMenu() {
+            document.getElementById('mobile-menu').classList.toggle('hidden');
+        }
+
+        function applyMatchFilters() {
+            const stadium = document.getElementById('filter-stadium').value;
+            const status = document.getElementById('filter-status').value;
+            const filtered = APP_STATE.matches.filter(m => (!stadium || m.stadium === stadium) && (!status || m.status === status));
+            document.getElementById('games-list-grid').innerHTML = filtered.map(m => `
+                <div class="bg-navy-800/80 border border-slate-700/80 rounded-2xl p-6 flex flex-col justify-between space-y-4">
+                    <div class="flex justify-between text-xs"><span class="font-mono text-slate-400">${m.id} · ${m.badge}</span><span class="px-2.5 py-0.5 rounded-full font-bold ${m.status === '售票中' ? 'bg-turf-500/20 text-turf-400' : 'bg-amber-500/20 text-amber-400'}">${m.status}</span></div>
+                    <div class="flex justify-between items-center py-2">
+                        <div class="text-center"><div class="text-3xl">${m.homeLogo}</div><div class="font-bold text-white text-sm mt-1">${m.home}</div></div>
+                        <div class="text-xl font-black text-slate-500">VS</div>
+                        <div class="text-center"><div class="text-3xl">${m.awayLogo}</div><div class="font-bold text-white text-sm mt-1">${m.away}</div></div>
+                    </div>
+                    <div class="text-xs text-slate-400 space-y-1"><div>📍 ${m.stadium}</div><div>📅 ${m.date} (${m.time})</div></div>
+                    <button onclick="startBookingFlow('${m.id}')" ${m.status !== '售票中' ? 'disabled' : ''} class="w-full bg-crimson-600 disabled:opacity-40 text-white font-bold py-2.5 rounded-xl text-sm">
+                        ${m.status === '售票中' ? '立即選位購票 →' : m.status}
+                    </button>
+                </div>
+            `).join('');
+        }
+
+        function startBookingFlow(matchId) {
+            const match = APP_STATE.matches.find(m => m.id === matchId) || APP_STATE.matches[0];
+            APP_STATE.booking.match = match;
+            APP_STATE.booking.zone = APP_STATE.zones[0];
+            APP_STATE.booking.selectedSeats = [];
+            APP_STATE.booking.couponDiscount = 0;
+
+            document.getElementById('bk-game-code').innerText = `${match.id} · ${match.badge}`;
+            document.getElementById('bk-game-title').innerText = `${match.home} VS ${match.away}`;
+            document.getElementById('bk-game-meta').innerText = `${match.date} ${match.time} ｜ ${match.stadium}`;
+
+            document.getElementById('zone-selector-grid').innerHTML = APP_STATE.zones.map((z, idx) => `
+                <div onclick="selectZone('${z.id}')" id="zone-card-${z.id}" class="zone-card cursor-pointer bg-navy-900 border ${idx === 0 ? 'border-crimson-500 bg-crimson-500/10' : 'border-slate-700'} p-4 rounded-xl space-y-2">
+                    <div class="font-bold text-white text-sm">${z.name}</div>
+                    <div class="text-xs text-slate-400">${z.desc}</div>
+                    <div class="text-crimson-400 font-black text-base">NT$ ${z.price.toLocaleString()}</div>
+                </div>
+            `).join('');
+
+            calculateStep1Total();
+            goToBookingStep(1);
+            navigateTo('booking');
+        }
+
+        function selectZone(zoneId) {
+            APP_STATE.booking.zone = APP_STATE.zones.find(z => z.id === zoneId);
+            document.querySelectorAll('.zone-card').forEach(c => { c.classList.remove('border-crimson-500', 'bg-crimson-500/10'); c.classList.add('border-slate-700'); });
+            const el = document.getElementById(`zone-card-${zoneId}`);
+            if (el) { el.classList.remove('border-slate-700'); el.classList.add('border-crimson-500', 'bg-crimson-500/10'); }
+            calculateStep1Total();
+        }
+
+        function calculateStep1Total() {
+            const price = APP_STATE.booking.zone.price;
+            const qFull = parseInt(document.getElementById('qty-full').value);
+            const qStu = parseInt(document.getElementById('qty-student').value);
+            const qCon = parseInt(document.getElementById('qty-concession').value);
+            const totalQty = qFull + qStu + qCon;
+            const sum = qFull * price + qStu * price * 0.8 + qCon * price * 0.5;
+            document.getElementById('step1-ticket-count').innerText = totalQty;
+            document.getElementById('step1-total-price').innerText = sum.toLocaleString();
+        }
+
+        function goToBookingStep(stepNum) {
+            for (let i = 1; i <= 4; i++) {
+                const node = document.getElementById(`step-node-${i}`);
+                const circle = node.querySelector('span:first-child');
+                if (i <= stepNum) {
+                    node.className = 'step-node flex items-center gap-2 text-crimson-500 font-bold';
+                    circle.className = 'w-7 h-7 rounded-full bg-crimson-600 text-white flex items-center justify-center font-black';
+                } else {
+                    node.className = 'step-node flex items-center gap-2 text-slate-500 font-normal';
+                    circle.className = 'w-7 h-7 rounded-full bg-slate-700 text-white flex items-center justify-center font-black';
+                }
+            }
+            document.querySelectorAll('.booking-substep').forEach(s => s.classList.add('hidden'));
+            document.getElementById(`booking-step-${stepNum}`).classList.remove('hidden');
+
+            const timerBox = document.getElementById('lock-timer-box');
+            if (stepNum === 2 || stepNum === 3) {
+                timerBox.classList.remove('hidden');
+                if (!APP_STATE.booking.timerInterval) startLockTimer();
+            } else if (stepNum === 5) {
+                timerBox.classList.add('hidden');
+                clearInterval(APP_STATE.booking.timerInterval);
+                APP_STATE.booking.timerInterval = null;
+            }
+            if (stepNum === 2) renderSeatMatrix();
+            if (stepNum === 3) renderOrderConfirmSummary();
+        }
+
+        function startLockTimer() {
+            APP_STATE.booking.lockSeconds = 600;
+            APP_STATE.booking.timerInterval = setInterval(() => {
+                APP_STATE.booking.lockSeconds--;
+                const m = Math.floor(APP_STATE.booking.lockSeconds / 60);
+                const s = APP_STATE.booking.lockSeconds % 60;
+                document.getElementById('lock-countdown').innerText = `${m}:${s < 10 ? '0' : ''}${s}`;
+                if (APP_STATE.booking.lockSeconds <= 0) {
+                    clearInterval(APP_STATE.booking.timerInterval);
+                    APP_STATE.booking.timerInterval = null;
+                    alert('⏱️ 座位保留已逾時 (10分鐘)，系統已釋放鎖定座位！');
+                    navigateTo('home');
+                }
+            }, 1000);
+        }
+
+        function renderSeatMatrix() {
+            let html = '';
+            for (let r = 1; r <= 5; r++) {
+                html += `<div class="flex items-center gap-2"><span class="text-xs text-slate-500 font-mono w-8">${r}排</span><div class="flex gap-2">`;
+                for (let c = 1; c <= 12; c++) {
+                    const seatId = `${r}-${c}`;
+                    const isSold = r === 2 && (c === 4 || c === 5);
+                    const isLocked = r === 3 && c === 8;
+                    const isSelected = APP_STATE.booking.selectedSeats.includes(seatId);
+                    const cls = isSold ? 'sold' : isLocked ? 'locked' : isSelected ? 'selected' : 'available';
+                    html += `<div onclick="toggleSeat('${seatId}', ${isSold || isLocked})" class="seat ${cls}">${c}</div>`;
+                }
+                html += `</div></div>`;
+            }
+            document.getElementById('seat-matrix').innerHTML = html;
+        }
+
+        function toggleSeat(seatId, disabled) {
+            if (disabled) return;
+            const maxQty = parseInt(document.getElementById('step1-ticket-count').innerText) || 1;
+            const idx = APP_STATE.booking.selectedSeats.indexOf(seatId);
+            if (idx > -1) {
+                APP_STATE.booking.selectedSeats.splice(idx, 1);
+            } else {
+                if (APP_STATE.booking.selectedSeats.length >= maxQty) {
+                    alert(`您設定選擇 ${maxQty} 張票，最多劃位 ${maxQty} 個座位！`);
+                    return;
+                }
+                APP_STATE.booking.selectedSeats.push(seatId);
+            }
+            document.getElementById('selected-seat-labels').innerText = APP_STATE.booking.selectedSeats.length
+                ? APP_STATE.booking.selectedSeats.map(s => `${s.split('-')[0]}排${s.split('-')[1]}號`).join('、')
+                : '尚未選取';
+            document.getElementById('btn-step2-next').disabled = APP_STATE.booking.selectedSeats.length === 0;
+            renderSeatMatrix();
+        }
+
+        function renderOrderConfirmSummary() {
+            const m = APP_STATE.booking.match;
+            const z = APP_STATE.booking.zone;
+            document.getElementById('confirm-match-name').innerText = `${m.home} VS ${m.away}`;
+            document.getElementById('confirm-match-time').innerText = `${m.date} ${m.time} @ ${m.stadium}`;
+            document.getElementById('confirm-seat-desc').innerText = `${z.name} - ${APP_STATE.booking.selectedSeats.map(s => `${s.split('-')[0]}排${s.split('-')[1]}號`).join(', ')}`;
+            const subtotal = z.price * APP_STATE.booking.selectedSeats.length;
+            const grand = Math.max(0, subtotal - APP_STATE.booking.couponDiscount);
+            document.getElementById('summary-subtotal').innerText = subtotal.toLocaleString();
+            document.getElementById('summary-discount').innerText = APP_STATE.booking.couponDiscount.toLocaleString();
+            document.getElementById('summary-grandtotal').innerText = grand.toLocaleString();
+            document.getElementById('pay-button-amount').innerText = grand.toLocaleString();
+        }
+
+        function applyCouponCode() {
+            const code = document.getElementById('coupon-code-input').value.trim().toUpperCase();
+            const subtotal = APP_STATE.booking.zone.price * APP_STATE.booking.selectedSeats.length;
+            if (code === 'BASEBALL2026') {
+                APP_STATE.booking.couponDiscount = 100;
+                alert('✅ 已套用折扣碼 BASEBALL2026（折抵 NT$ 100）');
+            } else if (code === 'VIP85') {
+                APP_STATE.booking.couponDiscount = Math.round(subtotal * 0.15);
+                alert('✅ 已套用 VIP85 折扣碼（85 折）');
+            } else {
+                alert('❌ 無效的優惠代碼');
+            }
+            renderOrderConfirmSummary();
+        }
+
+        function selectPayMethod(method) {
+            document.querySelectorAll('.pay-tab').forEach(t => t.className = 'pay-tab bg-navy-900 text-slate-400 font-bold text-xs p-3 rounded-xl border border-slate-700');
+            document.getElementById(`paytab-${method}`).className = 'pay-tab bg-crimson-600 text-white font-bold text-xs p-3 rounded-xl border border-crimson-500';
+        }
+
+        function processPaymentSimulation() {
+            const btn = document.getElementById('btn-submit-payment');
+            btn.disabled = true;
+            btn.innerHTML = '<span>⏳ 金流授權與電子票券發行中...</span>';
+            setTimeout(() => {
+                btn.disabled = false;
+                btn.innerHTML = `確認交易付款 NT$ <span id="pay-button-amount">1,100</span>`;
+                const ordId = 'ORD-20261201-' + Math.floor(10 + Math.random() * 89);
+                const grand = parseInt(document.getElementById('summary-grandtotal').innerText.replace(/,/g, ''));
+                document.getElementById('success-ord-id').innerText = ordId;
+                document.getElementById('success-ord-amt').innerText = `NT$ ${grand.toLocaleString()}`;
+
+                APP_STATE.booking.selectedSeats.forEach(s => {
+                    APP_STATE.userTickets.unshift({
+                        ticketCode: 'TCK-' + Math.floor(100000 + Math.random() * 900000),
+                        matchName: `${APP_STATE.booking.match.home} VS ${APP_STATE.booking.match.away}`,
+                        date: `${APP_STATE.booking.match.date} ${APP_STATE.booking.match.time}`,
+                        stadium: APP_STATE.booking.match.stadium,
+                        seat: `${APP_STATE.booking.zone.name} - ${s.split('-')[0]}排 ${s.split('-')[1]}號`,
+                        scanned: false,
+                        scanTime: null
+                    });
+                });
+                APP_STATE.userOrders.unshift({
+                    orderNo: ordId,
+                    buyDate: '2026-12-01',
+                    matchName: `${APP_STATE.booking.match.home} VS ${APP_STATE.booking.match.away}`,
+                    seatDesc: `${APP_STATE.booking.zone.name} ${APP_STATE.booking.selectedSeats.length}張`,
+                    total: grand,
+                    payStatus: '已付款'
+                });
+                document.getElementById('nav-ticket-count').innerText = APP_STATE.userTickets.length;
+                APP_STATE.islands[4].metrics[0][1] = `目前共 ${APP_STATE.userTickets.length} 張可檢視 QR Code`;
+                goToBookingStep(5);
+            }, 900);
+        }
+
+        function renderMyTickets() {
+            document.getElementById('my-tickets-container').innerHTML = APP_STATE.userTickets.map((t, idx) => `
+                <div class="ticket-stub p-6 rounded-2xl space-y-4">
+                    <div class="flex justify-between items-start border-b border-slate-700/60 pb-3">
+                        <div><span class="text-[10px] font-mono text-slate-400">${t.ticketCode}</span><h3 class="text-base font-black text-white mt-0.5">${t.matchName}</h3></div>
+                        <span class="px-2.5 py-0.5 rounded-full text-xs font-bold ${t.scanned ? 'bg-slate-700 text-slate-400' : 'bg-turf-500/20 text-turf-400'}">${t.scanned ? '已入場核銷' : '有效電子票'}</span>
+                    </div>
+                    <div class="text-xs text-slate-300 space-y-1">
+                        <div>📅 開賽時間：${t.date} ｜ 🏟️ ${t.stadium}</div>
+                        <div class="font-bold text-amber-400">💺 指定席次：${t.seat}</div>
+                    </div>
+                    <div class="bg-white p-4 rounded-xl flex items-center justify-between">
+                        <div class="w-24 h-24 bg-slate-900 rounded flex items-center justify-center text-center p-1 text-[9px] font-mono text-turf-400 relative overflow-hidden">
+                            <div class="scan-line"></div>[QR CODE]<br>${t.ticketCode}
+                        </div>
+                        <div class="text-right space-y-2">
+                            <div class="text-[11px] text-slate-500 font-bold">閘口快速通關驗證</div>
+                            <button onclick="simulateGateCheckIn(${idx})" class="bg-navy-900 hover:bg-navy-800 text-white font-bold px-4 py-2.5 rounded-lg text-xs">
+                                📷 模擬閘口掃描驗票
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function simulateGateCheckIn(idx) {
+            const t = APP_STATE.userTickets[idx];
+            const modal = document.getElementById('scan-modal');
+            if (t.scanned) {
+                document.getElementById('scan-modal-icon').innerText = '❌';
+                document.getElementById('scan-modal-title').innerText = '驗票失敗！此票券已核銷';
+                document.getElementById('scan-modal-msg').innerText = `票券 ${t.ticketCode} 已於 ${t.scanTime} 完成入場掃描，禁止重複使用。`;
+            } else {
+                t.scanned = true;
+                t.scanTime = new Date().toISOString().replace('T', ' ').substring(0, 16);
+                document.getElementById('scan-modal-icon').innerText = '✅';
+                document.getElementById('scan-modal-title').innerText = '驗票通過！歡迎入場觀賽';
+                document.getElementById('scan-modal-msg').innerText = `票券 ${t.ticketCode} 核銷成功（${t.seat}）。`;
+                renderMyTickets();
+            }
+            modal.classList.remove('hidden');
+        }
+
+        function renderMyOrders() {
+            document.getElementById('my-orders-table-body').innerHTML = APP_STATE.userOrders.map(o => `
+                <tr>
+                    <td class="p-4 font-mono text-amber-400 font-bold">${o.orderNo}</td>
+                    <td class="p-4 text-xs">${o.buyDate}</td>
+                    <td class="p-4 font-bold text-white">${o.matchName}</td>
+                    <td class="p-4 text-xs">${o.seatDesc}</td>
+                    <td class="p-4 font-bold text-white">NT$ ${o.total.toLocaleString()}</td>
+                    <td class="p-4"><span class="px-2 py-0.5 rounded text-xs font-bold bg-turf-500/20 text-turf-400">${o.payStatus}</span></td>
+                    <td class="p-4"><button onclick="alert('已送出退票申請：依規定扣除 10% 手續費後退回原付款帳戶。')" class="text-xs text-slate-400 hover:text-crimson-400 underline">申請退票</button></td>
+                </tr>
+            `).join('');
+        }
+
+        function renderTeams() {
+            const teams = [
+                { name: '中信兄弟 (Brothers)', logo: '🐘', stadium: '台中洲際棒球場' },
+                { name: '味全龍 (Dragons)', logo: '🐉', stadium: '天母 / 台北大巨蛋' },
+                { name: '統一7-ELEVEn獅 (Lions)', logo: '🦁', stadium: '台南棒球場' },
+                { name: '樂天桃猿 (Monkeys)', logo: '🐒', stadium: '樂天桃園棒球場' },
+                { name: '富邦悍將 (Guardians)', logo: '🛡️', stadium: '新莊棒球場' },
+                { name: '台鋼雄鷹 (Hawks)', logo: '🦅', stadium: '高雄澄清湖棒球場' }
+            ];
+            document.getElementById('teams-grid').innerHTML = teams.map(t => `
+                <div class="bg-navy-800 border border-slate-700 p-6 rounded-2xl flex items-center gap-4">
+                    <div class="text-4xl">${t.logo}</div>
+                    <div><div class="font-black text-white">${t.name}</div><div class="text-xs text-slate-400">主場：${t.stadium}</div></div>
+                </div>
+            `).join('');
+        }
+
+        function renderStadiums() {
+            const stadiums = [
+                { name: '台北大巨蛋 (Taipei Dome)', capacity: '40,000 人', addr: '台北市信義區忠孝東路四段515號 · 捷運國父紀念館站 5 號出口' },
+                { name: '天母棒球場', capacity: '10,000 人', addr: '台北市士林區忠誠路二段77號 · 捷運芝山站轉乘接駁車' },
+                { name: '台中洲際棒球場', capacity: '20,000 人', addr: '台中市北屯區崇德路三段835號 · 捷運文心崇德站轉乘' },
+                { name: '新莊棒球場', capacity: '12,500 人', addr: '新北市新莊區和興街66號 · 捷運新莊站 1 號出口步行' }
+            ];
+            document.getElementById('stadiums-grid').innerHTML = stadiums.map(s => `
+                <div class="bg-navy-800 border border-slate-700 p-6 rounded-2xl space-y-2">
+                    <h3 class="text-xl font-bold text-white">🏟️ ${s.name}</h3>
+                    <div class="text-xs text-slate-300">容納人數：${s.capacity} ｜ ${s.addr}</div>
+                </div>
+            `).join('');
+        }
+
+        function renderFAQ() {
+            const faqs = [
+                { q: '電子票券如何進場驗票？', a: '登入後前往「電子票夾」，出示 QR Code 供現場閘口人員掃描即可快速入場，每張電子票券僅限單次掃描核銷。' },
+                { q: '劃位後座位會保留多久？', a: '點選座位後系統將啟動防超賣鎖定，為您保留 10 分鐘完成結帳；若逾時未付款，系統將自動釋出該席次。' },
+                { q: '如何申請退換票？', a: '開賽前 4 日可至「訂單查詢」頁面線上申請退票，扣除 10% 手續費後將原路退回款項。' }
+            ];
+            document.getElementById('faq-accordion').innerHTML = faqs.map(f => `
+                <div class="bg-navy-800 border border-slate-700 p-5 rounded-2xl space-y-1">
+                    <div class="font-bold text-white">Q: ${f.q}</div>
+                    <div class="text-xs text-slate-300">A: ${f.a}</div>
+                </div>
+            `).join('');
+        }
+
+        function renderAdmin() {
+            switchAdminTab('dash');
+            document.getElementById('db-tables-grid').innerHTML = APP_STATE.dbTables.map(t => `
+                <div class="bg-navy-900 border border-slate-700 p-3 rounded-xl font-mono text-slate-300"># ${t}</div>
+            `).join('');
+        }
+
+        function switchAdminTab(tab) {
+            document.querySelectorAll('.adm-subtab').forEach(el => el.classList.add('hidden'));
+            document.getElementById(`adm-tab-${tab}`).classList.remove('hidden');
+        }
+
+        window.onload = () => navigateTo('home');
+    </script>
+</body>
+</html>
