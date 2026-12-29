@@ -117,6 +117,8 @@
             cursor: grab;
         }
         #map3d-canvas-wrap canvas:active { cursor: grabbing; }
+        /* 表頭導覽不換行，避免擠壓破版（健檢第 1 項） */
+        header nav button { white-space: nowrap; flex-shrink: 0; }
     </style>
 </head>
 <body class="min-h-screen flex flex-col justify-between selection:bg-crimson-600 selection:text-white">
@@ -136,24 +138,24 @@
 
     <!-- ================= 主導覽列 ================= -->
     <header class="sticky top-0 z-50 bg-navy-950/95 backdrop-blur border-b border-slate-800/90 shadow-2xl">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div class="flex items-center justify-between h-16">
+        <div class="max-w-[1600px] mx-auto px-3 sm:px-6 lg:px-8">
+            <div class="flex items-center justify-between gap-2 sm:gap-4 h-16">
                 <!-- Brand Logo -->
-                <div class="flex items-center gap-3 cursor-pointer" onclick="navigateTo('home')">
-                    <div class="bg-gradient-to-br from-crimson-600 to-crimson-700 text-white px-3 py-1.5 rounded-xl font-black text-lg tracking-wider shadow-lg shadow-crimson-600/30 flex items-center gap-1.5">
+                <div class="flex items-center gap-3 cursor-pointer shrink-0" onclick="navigateTo('home')">
+                    <div class="bg-gradient-to-br from-crimson-600 to-crimson-700 text-white px-2 sm:px-3 py-1.5 rounded-xl font-black text-base sm:text-lg tracking-wider shadow-lg shadow-crimson-600/30 flex items-center gap-1.5">
                         <span>⚾</span><span>JCBL</span>
                     </div>
                     <div>
-                        <div class="font-black text-base sm:text-lg text-white tracking-wide flex items-center gap-2">
+                        <div class="font-black text-sm sm:text-lg text-white tracking-wide flex items-center gap-2 whitespace-nowrap">
                             <span>官方賽事售票網</span>
                             <span class="hidden sm:inline-block text-[10px] bg-blue-500/20 text-blue-300 border border-blue-400/30 px-2 py-0.5 rounded-full font-bold">3D 群島導覽版</span>
                         </div>
-                        <div class="text-[10px] text-slate-400 font-medium">JaysonChi Baseball League Official Ticketing</div>
+                        <div class="hidden md:block text-[10px] text-slate-400 font-medium whitespace-nowrap">JaysonChi Baseball League Official Ticketing</div>
                     </div>
                 </div>
 
                 <!-- Navigation -->
-                <nav class="hidden lg:flex items-center gap-1 text-sm font-bold text-slate-300">
+                <nav class="hidden xl:flex items-center gap-0.5 text-sm font-bold text-slate-300 whitespace-nowrap shrink-0">
                     <button onclick="navigateTo('home')" class="px-3 py-2 rounded-lg hover:text-white hover:bg-slate-800/80 transition">3D 購票地圖</button>
                     <button onclick="navigateTo('games')" class="px-3 py-2 rounded-lg hover:text-white hover:bg-slate-800/80 transition">全部賽程</button>
                     <button onclick="navigateTo('teams')" class="px-3 py-2 rounded-lg hover:text-white hover:bg-slate-800/80 transition">參賽球隊</button>
@@ -167,26 +169,27 @@
                 </nav>
 
                 <!-- Right Member & Ops Controls -->
-                <div class="flex items-center gap-2.5">
-                    <div class="hidden sm:flex items-center gap-2 bg-navy-900 border border-slate-800 px-3 py-1.5 rounded-xl text-xs">
+                <div class="flex items-center gap-2.5 shrink-0 whitespace-nowrap">
+                    <div class="hidden 2xl:flex items-center gap-2 bg-navy-900 border border-slate-800 px-3 py-1.5 rounded-xl text-xs">
                         <span class="w-2 h-2 rounded-full bg-turf-500"></span>
                         <span class="text-slate-300 font-bold">陳小明 (VIP會員)</span>
                     </div>
-                    <button onclick="navigateTo('admin')" class="bg-slate-800 hover:bg-slate-700 text-amber-400 border border-slate-700 px-3 py-1.5 rounded-xl text-xs font-bold transition">
+                    <button onclick="navigateTo('admin')" class="bg-slate-800 hover:bg-slate-700 text-amber-400 border border-slate-700 px-2 sm:px-3 py-1.5 rounded-xl text-xs font-bold transition">
                         📊 營運中心
                     </button>
-                    <button onclick="toggleMobileMenu()" class="lg:hidden text-slate-400 hover:text-white p-2">
+                    <button onclick="toggleMobileMenu()" class="xl:hidden text-slate-400 hover:text-white p-2" aria-label="開啟選單">
                         <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path></svg>
                     </button>
                 </div>
             </div>
         </div>
 
-        <div id="mobile-menu" class="hidden lg:hidden bg-navy-900 border-b border-slate-800 px-4 pt-2 pb-4 space-y-2 text-sm font-bold">
+        <div id="mobile-menu" class="hidden xl:hidden bg-navy-900 border-b border-slate-800 px-4 pt-2 pb-4 space-y-2 text-sm font-bold">
             <button onclick="navigateTo('home'); toggleMobileMenu()" class="block w-full text-left px-3 py-2 rounded-lg text-slate-300 hover:bg-slate-800">3D 購票地圖</button>
             <button onclick="navigateTo('games'); toggleMobileMenu()" class="block w-full text-left px-3 py-2 rounded-lg text-slate-300 hover:bg-slate-800">全部賽程</button>
             <button onclick="navigateTo('teams'); toggleMobileMenu()" class="block w-full text-left px-3 py-2 rounded-lg text-slate-300 hover:bg-slate-800">參賽球隊</button>
             <button onclick="navigateTo('stadiums'); toggleMobileMenu()" class="block w-full text-left px-3 py-2 rounded-lg text-slate-300 hover:bg-slate-800">主場交通</button>
+            <button onclick="navigateTo('faq'); toggleMobileMenu()" class="block w-full text-left px-3 py-2 rounded-lg text-slate-300 hover:bg-slate-800">購票須知</button>
             <button onclick="navigateTo('my-orders'); toggleMobileMenu()" class="block w-full text-left px-3 py-2 rounded-lg text-slate-300 hover:bg-slate-800">訂單查詢</button>
             <button onclick="navigateTo('my-tickets'); toggleMobileMenu()" class="block w-full text-left px-3 py-2 rounded-lg text-turf-400 bg-turf-500/10">電子票夾</button>
         </div>
